@@ -1,6 +1,7 @@
 import jax
 import jax.numpy as jnp
 import jax.random as jr
+import tensorflow as tf
 import tensorflow_datasets as tfds
 from functools import partial
 from jax import nn
@@ -19,6 +20,7 @@ dataloader, info = tfds.load(
     as_supervised=True, 
     with_info=True
 )
+dataloader = dataloader.map(lambda x, y: (tf.cast(x, tf.float32)/255., y))
 dataloader = tfds.as_numpy(dataloader)
 
 key = jr.PRNGKey(1)
@@ -34,11 +36,11 @@ operators = [
     lambda a, b: (1-a*b)*(a+b),
     lambda a, b: 1-(1-a)*(1-b),
     lambda a, b: (1-a)*(1-b),
-    lambda a, b: 1-(1-a)*b,
+    lambda a, b: a*(1-b)+(1-a)*b, # 1-(1-a)*b,
     lambda a, b: 1-b,
-    lambda a, b: 1-(1-b)*a,
+    lambda a, b: a+(1-b), # 1-(1-b)*a, # err
     lambda a, b: 1-a,
-    lambda a, b: 1-a+a*b,
+    lambda a, b: 1-a+a*b, # err
     lambda a, b: 1-a*b,
     lambda a, b: 1
 ]
@@ -50,8 +52,6 @@ def apply_softmax_operators(x, ws):
 
 @partial(jax.vmap, in_axes=(0, None, None))
 def model(x, weights, indices):
-    x = jnp.array(x, dtype=jnp.float32)/255
-    # largest value of MNIST (restrict data to [0,1]), NOT BATCH NORM!
     weights = nn.softmax(weights)
 
     x = x.reshape(-1)
@@ -78,9 +78,14 @@ def update(batch, weights, indices, state):
     weights = optax.apply_updates(weights, updates)
     return loss, outputs, weights, state
 
+def uint4to8(x):
+    x = x.astype(jnp.uint8)
+    half_bytes = jnp.unpackbits(x).reshape(-1, 8)[:,-4:]
+    full_bytes = half_bytes.reshape(-1, 8)
+    return jnp.packbits(full_bytes, axis=-1).reshape(-1)
+
 if __name__ == "__main__":
     optimizer = adam(0.01)
-
 
     state = optimizer.init(weights)
 
@@ -95,6 +100,7 @@ if __name__ == "__main__":
             local_acc = inc_mean(local_acc, acc, i+1)
             t.set_description(f"{epoch=}, loss={local_loss:,}, acc={local_acc:.2%}")
 
+    weights = jnp.argmax(weights, axis=-1)
     with open("weights.npy", "wb") as f:
-        jnp.save(f, weights)
+        jnp.save(f, jax.vmap(uint4to8)(weights))
 

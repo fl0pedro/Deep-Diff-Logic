@@ -5,7 +5,7 @@ from functools import partial, reduce
 from operator import mul
 
 layer_shape = (2, 2000) # extra small
-tau = 10 # 1/0.1
+tau = 1 # the model is small enough that this can be one
 # we ignore beta for categorical.
 
 input_shape = (28, 28, 1)
@@ -17,7 +17,6 @@ fan_in_out = 2
 key = jr.PRNGKey(0)
 keys = jr.split(key, layer_shape[0]*2)
 
-# typical (Xavier/He) initializations aren't useful here
 permutations = jnp.stack([jr.permutation(i, layer_shape[1]) for i in keys], dtype=jnp.uint16)
 permutations = permutations.reshape(*layer_shape, 2)
 
